@@ -49,7 +49,7 @@ function initializeTables() {
 }
 
 function seedDemoAccount() {
-  const demoEmail = 'demo@rankedge.app';
+  const demoEmail = 'demo@rankedge.com';
   db.get('SELECT id FROM users WHERE email = ?', [demoEmail], (err, row) => {
     if (err || row) return;
 
