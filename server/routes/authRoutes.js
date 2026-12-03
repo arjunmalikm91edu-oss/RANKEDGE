@@ -86,7 +86,7 @@ router.post('/login', (req, res) => {
 });
 
 router.post('/demo', (req, res) => {
-  db.get('SELECT * FROM users WHERE email = ?', ['demo@rankedge.app'], (err, user) => {
+  db.get('SELECT * FROM users WHERE email = ?', ['demo@rankedge.com'], (err, user) => {
     if (err) return res.status(500).json({ error: err.message });
     if (!user) return res.status(404).json({ error: 'Demo account not found' });
 
