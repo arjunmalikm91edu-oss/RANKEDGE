@@ -179,7 +179,7 @@ export default function LoginPage() {
         <button type="button" className="btn-outline full-btn" onClick={handleDemoLogin} disabled={busy}>
           Demo Login
         </button>
-        <p className="demo-creds">demo@rankedge.app / demo123</p>
+        <p className="demo-creds">demo@rankedge.com / demo123</p>
       </div>
     </div>
   );
