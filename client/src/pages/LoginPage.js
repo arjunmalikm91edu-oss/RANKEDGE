@@ -5,6 +5,10 @@ import { useSession } from '../context/SessionContext';
 
 const BRANCH_OPTIONS = ['CSE-DS', 'CSE', 'IT', 'ECE', 'ME'];
 
+function isValidDotComEmail(email) {
+  return /^[^\s@]+@[^\s@]+\.com$/.test(email);
+}
+
 export default function LoginPage() {
   const [tab, setTab] = useState('login');
   const [username, setUsername] = useState('');
@@ -12,6 +16,7 @@ export default function LoginPage() {
   const [password, setPassword] = useState('');
   const [branch, setBranch] = useState('CSE-DS');
   const [error, setError] = useState('');
+  const [successMsg, setSuccessMsg] = useState('');
   const [busy, setBusy] = useState(false);
 
   const { saveSession } = useSession();
@@ -20,21 +25,40 @@ export default function LoginPage() {
   async function handleFormSubmit(e) {
     e.preventDefault();
     setError('');
+    setSuccessMsg('');
+
+    const cleanEmail = email.trim();
+    if (!isValidDotComEmail(cleanEmail)) {
+      setError('Email must be a valid .com address (e.g. student@gmail.com). Endings like .123 or .abc are not allowed.');
+      return;
+    }
+
     setBusy(true);
 
     try {
-      const endpoint = tab === 'login' ? '/auth/login' : '/auth/register';
-      const body = tab === 'login'
-        ? { email: email.trim(), password }
-        : { username: username.trim(), email: email.trim(), password, branch };
+      if (tab === 'register') {
+        const data = await sendRequest('/auth/register', {
+          method: 'POST',
+          body: JSON.stringify({
+            username: username.trim(),
+            email: cleanEmail,
+            password,
+            branch
+          })
+        });
 
-      const data = await sendRequest(endpoint, {
-        method: 'POST',
-        body: JSON.stringify(body)
-      });
+        setTab('login');
+        setPassword('');
+        setSuccessMsg(data.message || 'Registration successful! Please log in to continue.');
+      } else {
+        const data = await sendRequest('/auth/login', {
+          method: 'POST',
+          body: JSON.stringify({ email: cleanEmail, password })
+        });
 
-      saveSession(data.token, data.user);
-      navigate('/dashboard');
+        saveSession(data.token, data.user);
+        navigate('/dashboard');
+      }
     } catch (err) {
       setError(err.message);
     } finally {
@@ -44,6 +68,7 @@ export default function LoginPage() {
 
   async function handleDemoLogin() {
     setError('');
+    setSuccessMsg('');
     setBusy(true);
     try {
       const data = await sendRequest('/auth/demo', { method: 'POST' });
@@ -68,22 +93,36 @@ export default function LoginPage() {
           <button
             type="button"
             className={tab === 'login' ? 'switch-btn active' : 'switch-btn'}
-            onClick={() => { setTab('login'); setError(''); }}
+            onClick={() => { setTab('login'); setError(''); setSuccessMsg(''); }}
           >
             Login
           </button>
           <button
             type="button"
             className={tab === 'register' ? 'switch-btn active' : 'switch-btn'}
-            onClick={() => { setTab('register'); setError(''); }}
+            onClick={() => { setTab('register'); setError(''); setSuccessMsg(''); }}
           >
             Register
           </button>
         </div>
 
         {error && <div className="form-error">{error}</div>}
+        {successMsg && (
+          <div style={{
+            background: '#dcfce7',
+            border: '1px solid #86efac',
+            color: '#166534',
+            padding: '9px 12px',
+            borderRadius: '7px',
+            fontSize: '0.85rem',
+            marginBottom: '14px',
+            fontWeight: 600
+          }}>
+            {successMsg}
+          </div>
+        )}
 
-        <form onSubmit={handleFormSubmit} className="stacked-form">
+        <form onSubmit={handleFormSubmit} className="stacked-form" noValidate>
           {tab === 'register' && (
             <div className="field-block">
               <label>Username</label>
@@ -98,10 +137,10 @@ export default function LoginPage() {
           )}
 
           <div className="field-block">
-            <label>Email</label>
+            <label>Email (.com required)</label>
             <input
               type="email"
-              placeholder="student@example.com"
+              placeholder="student@gmail.com"
               value={email}
               onChange={(e) => setEmail(e.target.value)}
               required
