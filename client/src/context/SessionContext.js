@@ -8,7 +8,7 @@ export function SessionProvider({ children }) {
   const [loading, setLoading] = useState(true);
 
   async function refreshUser() {
-    const token = localStorage.getItem('rankedge_token');
+    const token = sessionStorage.getItem('rankedge_token');
     if (!token) {
       setLoading(false);
       return;
@@ -17,7 +17,7 @@ export function SessionProvider({ children }) {
       const profile = await sendRequest('/auth/me');
       setUser(profile);
     } catch (err) {
-      localStorage.removeItem('rankedge_token');
+      sessionStorage.removeItem('rankedge_token');
       setUser(null);
     } finally {
       setLoading(false);
@@ -26,16 +26,15 @@ export function SessionProvider({ children }) {
 
   useEffect(() => {
     refreshUser();
-  // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   function saveSession(token, userObj) {
-    localStorage.setItem('rankedge_token', token);
+    sessionStorage.setItem('rankedge_token', token);
     setUser(userObj);
   }
 
   function clearSession() {
-    localStorage.removeItem('rankedge_token');
+    sessionStorage.removeItem('rankedge_token');
     setUser(null);
   }
 
