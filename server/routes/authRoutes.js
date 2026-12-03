@@ -7,11 +7,12 @@ const { VALID_BRANCHES } = require('../data/aktuPresets');
 
 const router = express.Router();
 
-function isValidEmail(email) {
-  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email);
+// Strict validation: must end with .com (rejects .123, .abc, etc.)
+function isValidDotComEmail(email) {
+  return /^[^\s@]+@[^\s@]+\.com$/.test(email);
 }
 
-// Register a new student (strict case-sensitive email & unique username)
+// Register a new student (does NOT auto-login; user must login separately)
 router.post('/register', (req, res) => {
   const username = (req.body.username || '').trim();
   const email = (req.body.email || '').trim();
@@ -21,14 +22,13 @@ router.post('/register', (req, res) => {
   if (!username || !email || !password) {
     return res.status(400).json({ error: 'All fields are required' });
   }
-  if (!isValidEmail(email)) {
-    return res.status(400).json({ error: 'Please enter a valid email address' });
+  if (!isValidDotComEmail(email)) {
+    return res.status(400).json({ error: 'Email must be a valid .com address (e.g. name@gmail.com)' });
   }
   if (password.trim().length < 4) {
     return res.status(400).json({ error: 'Password must be at least 4 characters' });
   }
 
-  // Check both unique username and unique email
   db.get(
     'SELECT id, username, email FROM users WHERE username = ? OR email = ?',
     [username, email],
@@ -48,17 +48,9 @@ router.post('/register', (req, res) => {
         function (err) {
           if (err) return res.status(500).json({ error: err.message });
 
-          const userId = this.lastID;
-          const token = jwt.sign({ id: userId, email }, JWT_SECRET, { expiresIn: '7d' });
           res.status(201).json({
-            token,
-            user: {
-              id: userId,
-              username,
-              email,
-              branch,
-              target_cgpa: 8.0
-            }
+            success: true,
+            message: 'Registration successful! Please log in with your credentials.'
           });
         }
       );
@@ -66,13 +58,16 @@ router.post('/register', (req, res) => {
   );
 });
 
-// Login student (strict case-sensitive email matching)
+// Login student (strict case-sensitive .com email matching)
 router.post('/login', (req, res) => {
   const email = (req.body.email || '').trim();
   const password = req.body.password || '';
 
   if (!email || !password) {
     return res.status(400).json({ error: 'Email and password are required' });
+  }
+  if (!isValidDotComEmail(email)) {
+    return res.status(400).json({ error: 'Email must end with .com (e.g. name@gmail.com)' });
   }
 
   db.get('SELECT * FROM users WHERE email = ?', [email], (err, user) => {
@@ -95,7 +90,7 @@ router.post('/login', (req, res) => {
   });
 });
 
-// One-click Demo Login
+// One-click Demo Login (note: demo account uses demo@rankedge.com or bypasses .com check)
 router.post('/demo', (req, res) => {
   db.get('SELECT * FROM users WHERE email = ?', ['demo@rankedge.app'], (err, user) => {
     if (err) return res.status(500).json({ error: err.message });
