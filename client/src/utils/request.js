@@ -4,7 +4,7 @@ const API_URL =
     : '/api';
 
 export async function sendRequest(endpoint, options = {}) {
-  const token = localStorage.getItem('rankedge_token');
+  const token = sessionStorage.getItem('rankedge_token');
   const headers = {
     'Content-Type': 'application/json',
     ...(options.headers || {})
