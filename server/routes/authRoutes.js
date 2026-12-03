@@ -7,12 +7,10 @@ const { VALID_BRANCHES } = require('../data/aktuPresets');
 
 const router = express.Router();
 
-// Strict validation: must end with .com (rejects .123, .abc, etc.)
 function isValidDotComEmail(email) {
   return /^[^\s@]+@[^\s@]+\.com$/.test(email);
 }
 
-// Register a new student (does NOT auto-login; user must login separately)
 router.post('/register', (req, res) => {
   const username = (req.body.username || '').trim();
   const email = (req.body.email || '').trim();
@@ -58,7 +56,6 @@ router.post('/register', (req, res) => {
   );
 });
 
-// Login student (strict case-sensitive .com email matching)
 router.post('/login', (req, res) => {
   const email = (req.body.email || '').trim();
   const password = req.body.password || '';
@@ -69,13 +66,11 @@ router.post('/login', (req, res) => {
   if (!isValidDotComEmail(email)) {
     return res.status(400).json({ error: 'Email must end with .com (e.g. name@gmail.com)' });
   }
-
   db.get('SELECT * FROM users WHERE email = ?', [email], (err, user) => {
     if (err) return res.status(500).json({ error: err.message });
     if (!user || !bcrypt.compareSync(password, user.password_hash)) {
       return res.status(401).json({ error: 'Invalid email or password' });
     }
-
     const token = jwt.sign({ id: user.id, email: user.email }, JWT_SECRET, { expiresIn: '7d' });
     res.json({
       token,
@@ -90,7 +85,6 @@ router.post('/login', (req, res) => {
   });
 });
 
-// One-click Demo Login (note: demo account uses demo@rankedge.com or bypasses .com check)
 router.post('/demo', (req, res) => {
   db.get('SELECT * FROM users WHERE email = ?', ['demo@rankedge.app'], (err, user) => {
     if (err) return res.status(500).json({ error: err.message });
@@ -110,7 +104,6 @@ router.post('/demo', (req, res) => {
   });
 });
 
-// Get logged-in user profile
 router.get('/me', verifyToken, (req, res) => {
   db.get(
     'SELECT id, username, email, branch, target_cgpa FROM users WHERE id = ?',
@@ -123,7 +116,6 @@ router.get('/me', verifyToken, (req, res) => {
   );
 });
 
-// Update student's personal target CGPA
 router.put('/target', verifyToken, (req, res) => {
   const parsed = parseFloat(req.body.target_cgpa);
   if (isNaN(parsed) || parsed < 4.0 || parsed > 10.0) {
