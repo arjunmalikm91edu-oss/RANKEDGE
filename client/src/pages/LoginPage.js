@@ -107,20 +107,7 @@ export default function LoginPage() {
         </div>
 
         {error && <div className="form-error">{error}</div>}
-        {successMsg && (
-          <div style={{
-            background: '#dcfce7',
-            border: '1px solid #86efac',
-            color: '#166534',
-            padding: '9px 12px',
-            borderRadius: '7px',
-            fontSize: '0.85rem',
-            marginBottom: '14px',
-            fontWeight: 600
-          }}>
-            {successMsg}
-          </div>
-        )}
+        {successMsg && <div className="form-success">{successMsg}</div>}
 
         <form onSubmit={handleFormSubmit} className="stacked-form" noValidate>
           {tab === 'register' && (

@@ -66,11 +66,13 @@ router.post('/login', (req, res) => {
   if (!isValidDotComEmail(email)) {
     return res.status(400).json({ error: 'Email must end with .com (e.g. name@gmail.com)' });
   }
+
   db.get('SELECT * FROM users WHERE email = ?', [email], (err, user) => {
     if (err) return res.status(500).json({ error: err.message });
     if (!user || !bcrypt.compareSync(password, user.password_hash)) {
       return res.status(401).json({ error: 'Invalid email or password' });
     }
+
     const token = jwt.sign({ id: user.id, email: user.email }, JWT_SECRET, { expiresIn: '7d' });
     res.json({
       token,

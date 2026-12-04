@@ -1,246 +1,254 @@
-import React, { useState, useEffect } from 'react';
+import React, { useEffect, useState } from 'react';
 import { sendRequest } from '../utils/request';
-import { GRADE_LIST, computeSummary, getPoints } from '../utils/aktuCalculator';
+import { useSession } from '../context/SessionContext';
 
-const SEMESTERS = [1, 2, 3, 4, 5, 6, 7, 8];
+const GRADES = ['A+', 'A', 'B+', 'B', 'C', 'D', 'E', 'F'];
 
-export default function SemestersPage({ onToast }) {
-  const [courses, setCourses] = useState([]);
-  const [activeSem, setActiveSem] = useState(3);
+export default function SemestersPage() {
+  const { user } = useSession();
+  const [semesters, setSemesters] = useState([]);
+  const [newSemNumber, setNewSemNumber] = useState(1);
+  const [activeForms, setActiveForms] = useState({});
+  const [error, setError] = useState('');
+  const [message, setMessage] = useState('');
 
-  const [code, setCode] = useState('');
-  const [name, setName] = useState('');
-  const [credits, setCredits] = useState(4);
-  const [grade, setGrade] = useState('A');
-  const [busyPreset, setBusyPreset] = useState(false);
-
-  async function loadCourses() {
+  async function loadSemesters() {
     try {
-      const data = await sendRequest('/courses');
-      setCourses(data);
+      const data = await sendRequest('/semesters');
+      setSemesters(data);
     } catch (err) {
-      onToast(err.message);
+      setError(err.message);
     }
   }
 
   useEffect(() => {
-    loadCourses();
-  // eslint-disable-next-line react-hooks/exhaustive-deps
+    loadSemesters();
   }, []);
 
-  const semCourses = courses.filter((c) => Number(c.semester) === activeSem);
-  const semStats = computeSummary(semCourses);
-
-  async function handleAddCourse(e) {
+  async function handleAddSemester(e) {
     e.preventDefault();
-    if (!code.trim() || !name.trim()) return;
-
+    setError('');
+    setMessage('');
     try {
-      await sendRequest('/courses', {
+      await sendRequest('/semesters', {
         method: 'POST',
-        body: JSON.stringify({
-          semester: activeSem,
-          code: code.trim(),
-          name: name.trim(),
-          credits: Number(credits),
-          grade
-        })
+        body: JSON.stringify({ semester_number: Number(newSemNumber) })
       });
-      setCode('');
-      setName('');
-      setCredits(4);
-      setGrade('A');
-      loadCourses();
-      onToast('Subject added');
+      setMessage(`Semester ${newSemNumber} created.`);
+      await loadSemesters();
     } catch (err) {
-      onToast(err.message);
-    }
-  }
-
-  async function handleGradeChange(courseId, newGrade) {
-    try {
-      await sendRequest(`/courses/${courseId}/grade`, {
-        method: 'PUT',
-        body: JSON.stringify({ grade: newGrade })
-      });
-      setCourses((prev) =>
-        prev.map((c) => (c.id === courseId ? { ...c, grade: newGrade } : c))
-      );
-      onToast('Grade updated');
-    } catch (err) {
-      onToast(err.message);
-    }
-  }
-
-  async function handleDeleteCourse(courseId) {
-    try {
-      await sendRequest(`/courses/${courseId}`, { method: 'DELETE' });
-      setCourses((prev) => prev.filter((c) => c.id !== courseId));
-      onToast('Subject removed');
-    } catch (err) {
-      onToast(err.message);
+      setError(err.message);
     }
   }
 
   async function handleLoadPreset() {
-    setBusyPreset(true);
+    setError('');
+    setMessage('');
     try {
-      const res = await sendRequest(`/courses/preset/${activeSem}`, { method: 'POST' });
-      await loadCourses();
-      onToast(res.message);
+      const res = await sendRequest('/semesters/preset', {
+        method: 'POST',
+        body: JSON.stringify({ semester_number: Number(newSemNumber), branch: user?.branch })
+      });
+      setMessage(`Loaded ${res.count} AKTU preset courses for Semester ${newSemNumber}.`);
+      await loadSemesters();
     } catch (err) {
-      onToast(err.message);
-    } finally {
-      setBusyPreset(false);
+      setError(err.message);
+    }
+  }
+
+  async function handleDeleteSemester(semId) {
+    setError('');
+    setMessage('');
+    try {
+      await sendRequest(`/semesters/${semId}`, { method: 'DELETE' });
+      await loadSemesters();
+    } catch (err) {
+      setError(err.message);
+    }
+  }
+
+  function updateSubjectDraft(semId, field, value) {
+    setActiveForms((prev) => ({
+      ...prev,
+      [semId]: {
+        code: '',
+        name: '',
+        credits: '3',
+        grade: 'A',
+        ...(prev[semId] || {}),
+        [field]: value
+      }
+    }));
+  }
+
+  async function handleAddSubject(e, semId) {
+    e.preventDefault();
+    setError('');
+    const draft = activeForms[semId] || { code: '', name: '', credits: '3', grade: 'A' };
+    try {
+      await sendRequest(`/semesters/${semId}/subjects`, {
+        method: 'POST',
+        body: JSON.stringify({
+          code: draft.code,
+          name: draft.name,
+          credits: parseFloat(draft.credits),
+          grade: draft.grade
+        })
+      });
+      setActiveForms((prev) => ({ ...prev, [semId]: { code: '', name: '', credits: '3', grade: 'A' } }));
+      await loadSemesters();
+    } catch (err) {
+      setError(err.message);
+    }
+  }
+
+  async function handleGradeChange(subjectId, nextGrade) {
+    setError('');
+    try {
+      await sendRequest(`/semesters/subjects/${subjectId}`, {
+        method: 'PUT',
+        body: JSON.stringify({ grade: nextGrade })
+      });
+      await loadSemesters();
+    } catch (err) {
+      setError(err.message);
+    }
+  }
+
+  async function handleDeleteSubject(subjectId) {
+    setError('');
+    try {
+      await sendRequest(`/semesters/subjects/${subjectId}`, { method: 'DELETE' });
+      await loadSemesters();
+    } catch (err) {
+      setError(err.message);
     }
   }
 
   return (
-    <div className="page-wrap page-fade">
-      <div className="page-header-row">
+    <div className="page-container">
+      <div className="page-head">
         <div>
           <h1>Semester Course Manager</h1>
-          <p className="muted">Load AKTU syllabus presets or update grades directly in the table.</p>
+          <p className="muted-text">Add semesters, load 1-click AKTU syllabus presets, and update grades anytime.</p>
         </div>
+      </div>
 
-        {activeSem <= 4 && (
-          <button
-            type="button"
-            className="btn-teal"
-            onClick={handleLoadPreset}
-            disabled={busyPreset}
-          >
-            {busyPreset ? 'Loading...' : `Load AKTU Sem ${activeSem} Preset`}
+      {error && <div className="form-error">{error}</div>}
+      {message && <div className="form-success">{message}</div>}
+
+      <section className="panel-card toolbar-card">
+        <form onSubmit={handleAddSemester} className="semester-toolbar">
+          <label>Select Semester:</label>
+          <select value={newSemNumber} onChange={(e) => setNewSemNumber(e.target.value)}>
+            {[1, 2, 3, 4, 5, 6, 7, 8].map((n) => (
+              <option key={n} value={n}>Semester {n}</option>
+            ))}
+          </select>
+          <button type="submit" className="btn-outline">Add Empty Semester</button>
+          <button type="button" className="btn-teal" onClick={handleLoadPreset}>
+            1-Click Load AKTU Preset
           </button>
-        )}
-      </div>
+        </form>
+      </section>
 
-      {/* Semester Tabs */}
-      <div className="sem-tabs">
-        {SEMESTERS.map((sem) => {
-          const count = courses.filter((c) => Number(c.semester) === sem).length;
+      {semesters.length === 0 ? (
+        <section className="panel-card">
+          <p className="muted-text">No semesters recorded yet. Use the toolbar above to load an AKTU preset in one click.</p>
+        </section>
+      ) : (
+        semesters.map((sem) => {
+          const draft = activeForms[sem.id] || { code: '', name: '', credits: '3', grade: 'A' };
           return (
-            <button
-              key={sem}
-              type="button"
-              className={activeSem === sem ? 'sem-tab active' : 'sem-tab'}
-              onClick={() => setActiveSem(sem)}
-            >
-              Sem {sem} {count > 0 && <span className="tab-count">{count}</span>}
-            </button>
-          );
-        })}
-      </div>
+            <section key={sem.id} className="panel-card semester-card">
+              <div className="semester-header">
+                <div>
+                  <h2>{sem.label}</h2>
+                  <span className="muted-text">
+                    SGPA: <strong>{sem.sgpa.toFixed(2)}</strong> &middot; Credits: <strong>{sem.totalCredits}</strong>
+                  </span>
+                </div>
+                <button type="button" className="btn-danger" onClick={() => handleDeleteSemester(sem.id)}>
+                  Delete Semester
+                </button>
+              </div>
 
-      {/* Active Semester Summary Strip */}
-      <div className="sem-summary-strip panel">
-        <div>
-          <span className="small-muted">Semester {activeSem} SGPA</span>
-          <div className="strip-val teal-text">{semStats.gpa.toFixed(2)}</div>
-        </div>
-        <div>
-          <span className="small-muted">Earned / Attempted Credits</span>
-          <div className="strip-val">{semStats.earnedCredits} / {semStats.attemptedCredits}</div>
-        </div>
-        <div>
-          <span className="small-muted">Carry-Over Papers</span>
-          <div className={`strip-val ${semStats.backlogCount > 0 ? 'red-text' : ''}`}>
-            {semStats.backlogCount}
-          </div>
-        </div>
-      </div>
-
-      {/* Add Subject Form */}
-      <form onSubmit={handleAddCourse} className="panel add-course-form">
-        <input
-          type="text"
-          placeholder="Code (e.g. BCS301)"
-          value={code}
-          onChange={(e) => setCode(e.target.value)}
-          required
-        />
-        <input
-          type="text"
-          placeholder="Subject Name"
-          value={name}
-          onChange={(e) => setName(e.target.value)}
-          required
-        />
-        <select value={credits} onChange={(e) => setCredits(e.target.value)} title="Credits">
-          {[1, 2, 3, 4, 5, 6].map((cr) => (
-            <option key={cr} value={cr}>{cr} Credit{cr > 1 ? 's' : ''}</option>
-          ))}
-        </select>
-        <select value={grade} onChange={(e) => setGrade(e.target.value)} title="Grade">
-          {GRADE_LIST.map((g) => (
-            <option key={g} value={g}>{g} ({getPoints(g)})</option>
-          ))}
-        </select>
-        <button type="submit" className="btn-teal">Add Subject</button>
-      </form>
-
-      {/* Course Table */}
-      <div className="panel table-wrap">
-        {semCourses.length === 0 ? (
-          <p className="muted empty-table-msg">
-            No subjects in Semester {activeSem}. {activeSem <= 4 ? 'Use the Load Preset button above or add a subject manually.' : 'Add a subject above.'}
-          </p>
-        ) : (
-          <table className="data-table">
-            <thead>
-              <tr>
-                <th>Code</th>
-                <th>Subject Name</th>
-                <th>Credits</th>
-                <th>Weightage</th>
-                <th>Grade</th>
-                <th>Points</th>
-                <th>Action</th>
-              </tr>
-            </thead>
-            <tbody>
-              {semCourses.map((c) => {
-                const weight = semStats.attemptedCredits > 0
-                  ? ((Number(c.credits) / semStats.attemptedCredits) * 100).toFixed(1)
-                  : '0.0';
-                const isFail = c.grade === 'F';
-                return (
-                  <tr key={c.id} className={isFail ? 'row-fail' : ''}>
-                    <td><strong>{c.code}</strong></td>
-                    <td>
-                      {c.name}
-                      {isFail && <span className="badge-danger"> Carry-Over</span>}
-                    </td>
-                    <td>{c.credits}</td>
-                    <td>{weight}%</td>
-                    <td>
-                      <select
-                        className="inline-grade-select"
-                        value={c.grade}
-                        onChange={(e) => handleGradeChange(c.id, e.target.value)}
-                      >
-                        {GRADE_LIST.map((g) => (
-                          <option key={g} value={g}>{g}</option>
-                        ))}
-                      </select>
-                    </td>
-                    <td>{getPoints(c.grade) * Number(c.credits)}</td>
-                    <td>
-                      <button
-                        type="button"
-                        className="btn-del"
-                        onClick={() => handleDeleteCourse(c.id)}
-                      >
-                        Delete
-                      </button>
-                    </td>
+              <table className="clean-table">
+                <thead>
+                  <tr>
+                    <th>Code</th>
+                    <th>Subject Name</th>
+                    <th>Credits</th>
+                    <th>Grade</th>
+                    <th>Action</th>
                   </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        )}
-      </div>
+                </thead>
+                <tbody>
+                  {sem.subjects.map((sub) => (
+                    <tr key={sub.id}>
+                      <td><strong>{sub.code}</strong></td>
+                      <td>{sub.name}</td>
+                      <td>{sub.credits}</td>
+                      <td>
+                        <select
+                          className="grade-select"
+                          value={sub.grade}
+                          onChange={(e) => handleGradeChange(sub.id, e.target.value)}
+                        >
+                          {GRADES.map((g) => (
+                            <option key={g} value={g}>{g}</option>
+                          ))}
+                        </select>
+                      </td>
+                      <td>
+                        <button type="button" className="btn-danger-sm" onClick={() => handleDeleteSubject(sub.id)}>
+                          Remove
+                        </button>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+
+              <form onSubmit={(e) => handleAddSubject(e, sem.id)} className="add-subject-row">
+                <input
+                  type="text"
+                  placeholder="Code (e.g. BCS301)"
+                  value={draft.code}
+                  onChange={(e) => updateSubjectDraft(sem.id, 'code', e.target.value)}
+                  required
+                />
+                <input
+                  type="text"
+                  placeholder="Subject Name"
+                  value={draft.name}
+                  onChange={(e) => updateSubjectDraft(sem.id, 'name', e.target.value)}
+                  required
+                />
+                <input
+                  type="number"
+                  step="0.5"
+                  min="0.5"
+                  max="10"
+                  placeholder="Credits"
+                  value={draft.credits}
+                  onChange={(e) => updateSubjectDraft(sem.id, 'credits', e.target.value)}
+                  required
+                />
+                <select
+                  value={draft.grade}
+                  onChange={(e) => updateSubjectDraft(sem.id, 'grade', e.target.value)}
+                >
+                  {GRADES.map((g) => (
+                    <option key={g} value={g}>{g}</option>
+                  ))}
+                </select>
+                <button type="submit" className="btn-teal">Add Subject</button>
+              </form>
+            </section>
+          );
+        })
+      )}
     </div>
   );
 }

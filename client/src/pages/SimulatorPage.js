@@ -1,123 +1,107 @@
-import React, { useState, useEffect } from 'react';
+import React, { useEffect, useState } from 'react';
 import { sendRequest } from '../utils/request';
-import { useSession } from '../context/SessionContext';
-import {
-  TOTAL_DEGREE_CREDITS,
-  GRADE_LIST,
-  computeSummary,
-  solveTargetCgpa,
-  convertMarksToAktuGrade
-} from '../utils/aktuCalculator';
 
-export default function SimulatorPage({ onToast }) {
-  const { user } = useSession();
-  const [courses, setCourses] = useState([]);
+const GRADE_POINTS = { 'A+': 10, A: 9, 'B+': 8, B: 7, C: 6, D: 5, E: 4, F: 0 };
 
-  // 1. Reverse Target Solver state
-  const [targetCgpa, setTargetCgpa] = useState(user?.target_cgpa || 8.0);
-  const [remainingCredits, setRemainingCredits] = useState(80);
+export default function SimulatorPage() {
+  const [currentCgpa, setCurrentCgpa] = useState(0);
+  const [completedCredits, setCompletedCredits] = useState(0);
+  const [targetCgpa, setTargetCgpa] = useState('8.5');
+  const [upcomingCredits, setUpcomingCredits] = useState('22');
 
-  // 2. What-If Sandbox state (temporary overrides map: { courseId: grade })
-  const [overrides, setOverrides] = useState({});
-  const [selectedSem, setSelectedSem] = useState('all');
-
-  // 3. AKTU Marks-to-Grade Helper state
-  const [internalMarks, setInternalMarks] = useState(24);
-  const [externalMarks, setExternalMarks] = useState(48);
+  const [mockSubjects, setMockSubjects] = useState([
+    { id: 1, name: 'Core Subject 1', credits: 4, grade: 'A+' },
+    { id: 2, name: 'Core Subject 2', credits: 4, grade: 'A' },
+    { id: 3, name: 'Core Subject 3', credits: 4, grade: 'A' },
+    { id: 4, name: 'Elective Course', credits: 3, grade: 'B+' },
+    { id: 5, name: 'Practical Lab', credits: 2, grade: 'A+' }
+  ]);
 
   useEffect(() => {
-    async function fetchAll() {
-      try {
-        const data = await sendRequest('/courses');
-        setCourses(data);
-        const stats = computeSummary(data);
-        const autoRemaining = Math.max(0, TOTAL_DEGREE_CREDITS - stats.earnedCredits);
-        setRemainingCredits(autoRemaining > 0 ? autoRemaining : 20);
-      } catch (err) {
-        onToast(err.message);
-      }
-    }
-    fetchAll();
-  // eslint-disable-next-line react-hooks/exhaustive-deps
+    sendRequest('/analytics/summary')
+      .then((data) => {
+        setCurrentCgpa(data.cgpa || 0);
+        setCompletedCredits(data.totalCredits || 0);
+        if (data.user && data.user.target_cgpa) {
+          setTargetCgpa(String(data.user.target_cgpa));
+        }
+      })
+      .catch(() => {});
   }, []);
 
-  const currentStats = computeSummary(courses);
-  const solver = solveTargetCgpa(
-    currentStats.totalPoints,
-    currentStats.attemptedCredits,
-    parseFloat(targetCgpa) || 0,
-    parseInt(remainingCredits, 10) || 0
+  const targetNum = parseFloat(targetCgpa) || 0;
+  const upcomingNum = parseFloat(upcomingCredits) || 0;
+  const currentPoints = currentCgpa * completedCredits;
+  const requiredSgpa = upcomingNum > 0
+    ? ((targetNum * (completedCredits + upcomingNum)) - currentPoints) / upcomingNum
+    : 0;
+
+  let feasibilityText = 'Achievable with steady preparation';
+  let feasibilityClass = 'badge-ok';
+  if (requiredSgpa > 10) {
+    feasibilityText = 'Not possible in a single semester (exceeds 10.0 SGPA)';
+    feasibilityClass = 'badge-danger';
+  } else if (requiredSgpa > 9.0) {
+    feasibilityText = 'Challenging — aim mostly for A+ and A grades';
+    feasibilityClass = 'badge-warn';
+  } else if (requiredSgpa <= 0) {
+    feasibilityText = 'You have already exceeded this CGPA target';
+    feasibilityClass = 'badge-ok';
+  }
+
+  const simCredits = mockSubjects.reduce((sum, s) => sum + Number(s.credits || 0), 0);
+  const simPoints = mockSubjects.reduce(
+    (sum, s) => sum + Number(s.credits || 0) * (GRADE_POINTS[s.grade] ?? 0),
+    0
   );
+  const simSgpa = simCredits > 0 ? simPoints / simCredits : 0;
+  const projectedCgpa = (completedCredits + simCredits) > 0
+    ? (currentPoints + simPoints) / (completedCredits + simCredits)
+    : 0;
 
-  // Build simulated courses array without altering database
-  const simulatedCourses = courses.map((c) =>
-    overrides[c.id] ? { ...c, grade: overrides[c.id] } : c
-  );
-  const simStats = computeSummary(simulatedCourses);
-  const cgpaDelta = simStats.gpa - currentStats.gpa;
-  const changedCount = Object.keys(overrides).length;
-
-  // Group saved courses by semester for clean side-by-side cards
-  const activeSemesters = [];
-  for (let sem = 1; sem <= 8; sem++) {
-    const semItems = courses.filter((c) => Number(c.semester) === sem);
-    if (semItems.length > 0) {
-      const simSemItems = simulatedCourses.filter((c) => Number(c.semester) === sem);
-      activeSemesters.push({
-        semester: sem,
-        courses: semItems,
-        savedSgpa: computeSummary(semItems).gpa,
-        simSgpa: computeSummary(simSemItems).gpa
-      });
-    }
+  function updateMock(id, field, value) {
+    setMockSubjects((prev) =>
+      prev.map((item) => (item.id === id ? { ...item, [field]: value } : item))
+    );
   }
 
-  const visibleSemesters = selectedSem === 'all'
-    ? activeSemesters
-    : activeSemesters.filter((s) => s.semester === Number(selectedSem));
-
-  function handleSandboxGrade(courseId, originalGrade, newGrade) {
-    setOverrides((prev) => {
-      const next = { ...prev };
-      if (newGrade === originalGrade) {
-        delete next[courseId];
-      } else {
-        next[courseId] = newGrade;
-      }
-      return next;
-    });
+  function addMockRow() {
+    setMockSubjects((prev) => [
+      ...prev,
+      { id: Date.now(), name: `Subject ${prev.length + 1}`, credits: 3, grade: 'A' }
+    ]);
   }
 
-  function simulateClearBacklogs() {
-    const next = { ...overrides };
-    courses.forEach((c) => {
-      if (c.grade === 'F') {
-        next[c.id] = 'B+';
-      }
-    });
-    setOverrides(next);
+  function removeMockRow(id) {
+    setMockSubjects((prev) => prev.filter((item) => item.id !== id));
   }
-
-  const marksResult = convertMarksToAktuGrade(internalMarks, externalMarks);
 
   return (
-    <div className="page-wrap page-fade">
-      <div className="page-header-row">
+    <div className="page-container">
+      <div className="page-head">
         <div>
-          <h1>Target &amp; What-If Simulator</h1>
-          <p className="muted">All calculations here are read-only previews and never change your saved grades.</p>
+          <h1>Target CGPA &amp; Grade Simulator</h1>
+          <p className="muted-text">Plan the exact SGPA required next semester or test custom grade combinations.</p>
         </div>
       </div>
 
-      {/* Top Row: Reverse Target Solver + Marks-to-Grade Helper */}
       <div className="two-col-grid">
-        <div className="panel">
-          <h2>Reverse Target CGPA Solver</h2>
-          <p className="muted panel-sub">Find the exact average SGPA needed across your remaining credits.</p>
+        <section className="panel-card">
+          <h2>Required SGPA Calculator</h2>
+          <div className="sim-stats">
+            <div>
+              <span className="kpi-label">Current CGPA</span>
+              <strong>{currentCgpa.toFixed(2)}</strong>
+            </div>
+            <div>
+              <span className="kpi-label">Completed Credits</span>
+              <strong>{completedCredits}</strong>
+            </div>
+          </div>
 
-          <div className="sim-inputs-row">
+          <div className="stacked-form" style={{ marginTop: '16px' }}>
             <div className="field-block">
-              <label>Desired Final CGPA</label>
+              <label>Desired Target CGPA</label>
               <input
                 type="number"
                 step="0.1"
@@ -129,211 +113,93 @@ export default function SimulatorPage({ onToast }) {
             </div>
 
             <div className="field-block">
-              <label>Remaining Credits</label>
+              <label>Next Semester Total Credits</label>
               <input
                 type="number"
+                step="1"
                 min="1"
-                max="160"
-                value={remainingCredits}
-                onChange={(e) => setRemainingCredits(e.target.value)}
+                max="40"
+                value={upcomingCredits}
+                onChange={(e) => setUpcomingCredits(e.target.value)}
               />
             </div>
           </div>
 
-          <div className={`solver-result box-${solver.feasibility}`}>
-            <div className="solver-row">
-              <div>
-                <div className="small-muted">Required Future SGPA</div>
-                <div className="solver-big">{solver.requiredSgpa.toFixed(2)}</div>
-              </div>
-              <div>
-                <div className="small-muted">Max Possible CGPA Ceiling</div>
-                <div className="solver-big">{solver.maxPossibleCgpa.toFixed(2)}</div>
-              </div>
-            </div>
-            <div className="solver-label">{solver.label}</div>
-            <div className="small-muted">
-              Based on current CGPA {currentStats.gpa.toFixed(2)} ({currentStats.attemptedCredits} attempted credits).
-            </div>
+          <div className="result-box">
+            <span className="kpi-label">Required Next-Semester SGPA</span>
+            <strong className="result-big">{Math.max(0, requiredSgpa).toFixed(2)}</strong>
+            <span className={feasibilityClass}>{feasibilityText}</span>
           </div>
-        </div>
+        </section>
 
-        <div className="panel">
-          <h2>AKTU Marks-to-Grade Helper</h2>
-          <p className="muted panel-sub">Checks AKTU minimum pass rule (21/70 external and 40/100 total).</p>
-
-          <div className="sim-inputs-row">
-            <div className="field-block">
-              <label>Internal Marks (0 - 30)</label>
-              <input
-                type="number"
-                min="0"
-                max="30"
-                value={internalMarks}
-                onChange={(e) => setInternalMarks(e.target.value)}
-              />
-            </div>
-
-            <div className="field-block">
-              <label>External Marks (0 - 70)</label>
-              <input
-                type="number"
-                min="0"
-                max="70"
-                value={externalMarks}
-                onChange={(e) => setExternalMarks(e.target.value)}
-              />
-            </div>
+        <section className="panel-card">
+          <div className="semester-header">
+            <h2>What-If Next Semester Builder</h2>
+            <button type="button" className="btn-outline" onClick={addMockRow}>+ Add Row</button>
           </div>
 
-          {marksResult.valid ? (
-            <div className={`solver-result ${marksResult.passed ? 'box-comfortable' : 'box-impossible'}`}>
-              <div className="solver-row">
-                <div>
-                  <div className="small-muted">Total Marks</div>
-                  <div className="solver-big">{marksResult.total} / 100</div>
-                </div>
-                <div>
-                  <div className="small-muted">AKTU Grade</div>
-                  <div className="solver-big">{marksResult.grade} ({marksResult.points})</div>
-                </div>
-              </div>
-              <div className="solver-label">{marksResult.reason}</div>
-              <div className="small-muted">{marksResult.nextTarget}</div>
-            </div>
-          ) : (
-            <div className="form-error">{marksResult.message}</div>
-          )}
-        </div>
-      </div>
-
-      {/* Bottom Section: What-If Grade Sandbox with Side-by-Side Semesters */}
-      <div className="panel">
-        <div className="panel-title-row">
-          <div>
-            <h2>What-If Grade Sandbox</h2>
-            <p className="muted">Compare semesters side by side and test grade changes without affecting your saved database.</p>
-          </div>
-
-          <div className="sandbox-actions">
-            {currentStats.backlogCount > 0 && (
-              <button type="button" className="btn-teal btn-sm" onClick={simulateClearBacklogs}>
-                Simulate Clearing F -&gt; B+
-              </button>
-            )}
-            {changedCount > 0 && (
-              <button type="button" className="btn-outline btn-sm" onClick={() => setOverrides({})}>
-                Reset ({changedCount})
-              </button>
-            )}
-          </div>
-        </div>
-
-        <div className="sandbox-compare">
-          <div className="compare-box">
-            <span className="small-muted">Saved CGPA</span>
-            <strong>{currentStats.gpa.toFixed(2)}</strong>
-          </div>
-          <div className="compare-box highlight-box">
-            <span className="small-muted">Simulated CGPA</span>
-            <div className="compare-inline">
-              <strong className="teal-text">{simStats.gpa.toFixed(2)}</strong>
-              <span className={cgpaDelta >= 0 ? 'delta-pill up' : 'delta-pill down'}>
-                {cgpaDelta >= 0 ? `+${cgpaDelta.toFixed(2)}` : cgpaDelta.toFixed(2)}
-              </span>
-            </div>
-          </div>
-          <div className="compare-box">
-            <span className="small-muted">Simulated Backlogs</span>
-            <strong>{simStats.backlogCount}</strong>
-          </div>
-        </div>
-
-        {activeSemesters.length === 0 ? (
-          <p className="muted empty-table-msg">Add subjects in the Semesters page to run What-If simulations.</p>
-        ) : (
-          <>
-            {/* Semester Filter Tabs */}
-            <div className="sem-filter-bar">
-              <button
-                type="button"
-                className={selectedSem === 'all' ? 'sem-tab active' : 'sem-tab'}
-                onClick={() => setSelectedSem('all')}
-              >
-                All Semesters (Side by Side)
-              </button>
-              {activeSemesters.map((s) => (
-                <button
-                  key={s.semester}
-                  type="button"
-                  className={selectedSem === String(s.semester) ? 'sem-tab active' : 'sem-tab'}
-                  onClick={() => setSelectedSem(String(s.semester))}
-                >
-                  Sem {s.semester}
-                </button>
+          <table className="clean-table">
+            <thead>
+              <tr>
+                <th>Subject</th>
+                <th>Credits</th>
+                <th>Expected Grade</th>
+                <th></th>
+              </tr>
+            </thead>
+            <tbody>
+              {mockSubjects.map((s) => (
+                <tr key={s.id}>
+                  <td>
+                    <input
+                      type="text"
+                      className="inline-input"
+                      value={s.name}
+                      onChange={(e) => updateMock(s.id, 'name', e.target.value)}
+                    />
+                  </td>
+                  <td>
+                    <input
+                      type="number"
+                      className="inline-input sm"
+                      min="1"
+                      max="10"
+                      value={s.credits}
+                      onChange={(e) => updateMock(s.id, 'credits', Number(e.target.value))}
+                    />
+                  </td>
+                  <td>
+                    <select
+                      className="grade-select"
+                      value={s.grade}
+                      onChange={(e) => updateMock(s.id, 'grade', e.target.value)}
+                    >
+                      {Object.keys(GRADE_POINTS).map((g) => (
+                        <option key={g} value={g}>{g}</option>
+                      ))}
+                    </select>
+                  </td>
+                  <td>
+                    <button type="button" className="btn-danger-sm" onClick={() => removeMockRow(s.id)}>
+                      X
+                    </button>
+                  </td>
+                </tr>
               ))}
+            </tbody>
+          </table>
+
+          <div className="sim-stats" style={{ marginTop: '16px' }}>
+            <div>
+              <span className="kpi-label">Simulated SGPA</span>
+              <strong>{simSgpa.toFixed(2)}</strong>
             </div>
-
-            {/* Side-by-Side Semester Cards */}
-            <div className={selectedSem === 'all' ? 'sim-sem-grid' : 'sim-sem-single'}>
-              {visibleSemesters.map((semBlock) => {
-                const sgpaDiff = semBlock.simSgpa - semBlock.savedSgpa;
-                return (
-                  <div key={semBlock.semester} className="sim-sem-card">
-                    <div className="sim-sem-head">
-                      <div>
-                        <strong>Semester {semBlock.semester}</strong>
-                        <span className="small-muted"> &middot; {semBlock.courses.length} subjects</span>
-                      </div>
-                      <div className="sim-sem-sgpa">
-                        <span className="small-muted">SGPA: </span>
-                        <strong>{semBlock.simSgpa.toFixed(2)}</strong>
-                        {Math.abs(sgpaDiff) > 0.001 && (
-                          <span className={sgpaDiff > 0 ? 'trend-up' : 'trend-down'}>
-                            {' '}({sgpaDiff > 0 ? `+${sgpaDiff.toFixed(2)}` : sgpaDiff.toFixed(2)})
-                          </span>
-                        )}
-                      </div>
-                    </div>
-
-                    <div className="sim-course-list">
-                      {semBlock.courses.map((c) => {
-                        const testGrade = overrides[c.id] || c.grade;
-                        const isEdited = Boolean(overrides[c.id]);
-                        return (
-                          <div
-                            key={c.id}
-                            className={`sim-course-row ${isEdited ? 'row-edited' : c.grade === 'F' ? 'row-fail' : ''}`}
-                          >
-                            <div className="sim-course-info">
-                              <div className="sim-course-title">
-                                <strong>{c.code}</strong>
-                                <span>{c.name}</span>
-                              </div>
-                              <div className="small-muted">
-                                {c.credits} cr &middot; Saved: <strong>{c.grade}</strong>
-                              </div>
-                            </div>
-
-                            <select
-                              className="inline-grade-select"
-                              value={testGrade}
-                              onChange={(e) => handleSandboxGrade(c.id, c.grade, e.target.value)}
-                            >
-                              {GRADE_LIST.map((g) => (
-                                <option key={g} value={g}>{g}</option>
-                              ))}
-                            </select>
-                          </div>
-                        );
-                      })}
-                    </div>
-                  </div>
-                );
-              })}
+            <div>
+              <span className="kpi-label">Projected New CGPA</span>
+              <strong style={{ color: '#0d9488' }}>{projectedCgpa.toFixed(2)}</strong>
             </div>
-          </>
-        )}
+          </div>
+        </section>
       </div>
     </div>
   );

@@ -1,19 +1,15 @@
 {
   "name": "rankedge",
   "version": "1.0.0",
-  "description": "RankEdge - AKTU Engineering CGPA and Academic Planner",
-  "main": "server/server.js",
+  "description": "AKTU Engineering CGPA & Academic Planner",
   "scripts": {
-    "server": "node server/server.js",
-    "client": "npm start --prefix client",
+    "install-all": "npm --prefix server install && npm --prefix client install",
+    "build": "npm --prefix server install && npm --prefix client install && npm --prefix client run build",
     "start": "node server/server.js",
-    "render-build": "npm install && npm install --prefix client && CI=false npm run build --prefix client"
+    "dev:server": "npm --prefix server start",
+    "dev:client": "npm --prefix client start"
   },
-  "dependencies": {
-    "bcryptjs": "^2.4.3",
-    "cors": "^2.8.5",
-    "express": "^4.19.2",
-    "jsonwebtoken": "^9.0.2",
-    "sqlite3": "^5.1.7"
+  "engines": {
+    "node": ">=18.0.0"
   }
 }
